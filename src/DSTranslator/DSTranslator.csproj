@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>DSTranslator</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <Version>0.1.0</Version>
+    <GameDir Condition="'$(GameDir)' == ''">D:\SteamLibrary\steamapps\common\DUNGEON SLASHER</GameDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(GameDir)\BepInEx\core\*.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\interop\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\interop\Il2Cpp*.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\interop\Unity*.dll" Private="false" />
+  </ItemGroup>
+</Project>
