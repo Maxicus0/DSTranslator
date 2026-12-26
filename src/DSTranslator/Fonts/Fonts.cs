@@ -45,7 +45,7 @@ namespace DSTranslator
                     var file = Path.Combine(folder, atlas);
                     if (!File.Exists(file + ".png") || !File.Exists(file + ".txt"))
                     {
-                        Log.LogWarning("Нет атласа " + atlas + " для шрифта " + name);
+                        Log.LogInfo("No " + atlas + " atlas for font " + name);
                         continue;
                     }
                     var replacement = Load(original, folder, atlas);
@@ -60,13 +60,15 @@ namespace DSTranslator
                     Share();
                 }
             }
-            catch (Exception e) { Log.LogError("Шрифт: " + e); }
+            catch (Exception e) { Log.LogError("Font: " + e); }
         }
 
         static TMP_FontAsset Load(TMP_FontAsset original, string folder, string atlas)
         {
             var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             ImageConversion.LoadImage(texture, File.ReadAllBytes(Path.Combine(folder, atlas + ".png")));
+
+            texture.name = "DSTranslator " + atlas;
 
             var font = UnityEngine.Object.Instantiate((UnityEngine.Object)original).Cast<TMP_FontAsset>();
             font.name = original.name + " " + atlas;
@@ -88,6 +90,8 @@ namespace DSTranslator
             var glyphs = new Il2CppSystem.Collections.Generic.List<Glyph>();
             var characters = new Il2CppSystem.Collections.Generic.List<TMP_Character>();
             uint index = 1;
+            var shapes = new FadedJoins.Atlas { Width = texture.width, Height = texture.height };
+            if (atlas == "rtl") FadedJoins.Atlases[font.name] = shapes;
             foreach (var line in File.ReadAllLines(Path.Combine(folder, atlas + ".txt")))
             {
                 var p = line.Split(';');
@@ -97,10 +101,17 @@ namespace DSTranslator
                 var glyph = new Glyph(index++, metrics, rect, 1f, 0);
                 glyphs.Add(glyph);
                 characters.Add(new TMP_Character(uint.Parse(p[0]), glyph));
+                shapes.Shapes.Add(new FadedJoins.Shape
+                {
+                    Code = uint.Parse(p[0]), X = rect.x, Y = rect.y, Width = rect.width, Height = rect.height,
+                    BearingX = N(p[6])
+                });
             }
             font.glyphTable = glyphs;
             font.characterTable = characters;
             font.fallbackFontAssetTable = new Il2CppSystem.Collections.Generic.List<TMP_FontAsset>();
+            // The copied kerning pairs refer to the original font's glyph indices, not to ours.
+            font.fontFeatureTable = new TMP_FontFeatureTable();
             font.ReadFontAssetDefinition();
 
             font.hideFlags = material.hideFlags = texture.hideFlags = HideFlags.HideAndDontSave;

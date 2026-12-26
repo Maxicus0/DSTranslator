@@ -24,14 +24,14 @@ namespace DSTranslator
         public static bool HasRtl(string s)
         {
             foreach (var c in s)
-                if (c >= '\u0590' && c <= '\u08FF' || c >= '\uFB1D' && c <= '\uFEFC') return true;
+                if (c >= '\u0590' && c <= '\u08FF' || c >= '\uFB1D' && c <= '\uFDFF' || c >= '\uFE70' && c <= '\uFEFC') return true;
             return false;
         }
 
         public static bool IsShaped(string s)
         {
             foreach (var c in s)
-                if (c >= '\uFB50' && c <= '\uFDFF' || c >= '\uFE70' && c <= '\uFEFC') return true;
+                if (c >= '\uFB50' && c <= '\uFD3D' || c >= '\uFE70' && c <= '\uFEFC') return true;
             return false;
         }
 
@@ -158,6 +158,7 @@ namespace DSTranslator
                     if (c == '%' && i > 0 && char.IsDigit(Char(line[i - 1]))) line[i].Ltr = true;
                     if ((c == '+' || c == '-') && i + 1 < line.Count && char.IsDigit(Char(line[i + 1]))) line[i].Ltr = true;
                 }
+                ResolveBrackets(line);
                 for (int i = 0; i < line.Count; i++)
                 {
                     if (line[i].Ltr || line[i].Rtl) continue;
@@ -184,6 +185,36 @@ namespace DSTranslator
             }
             if (visual) line.Reverse();
             return line;
+        }
+
+        // A bracket pair must be resolved as a whole: in "Potion (HP)" both brackets belong to the
+        // Latin run, while in "<Arabic> (MAX)" both belong to the right-to-left text and are mirrored.
+        static void ResolveBrackets(List<Unit> line)
+        {
+            var open = new List<int>();
+            for (int i = 0; i < line.Count; i++)
+            {
+                char c = Char(line[i]);
+                if (c == '(' || c == '[' || c == '{') { open.Add(i); continue; }
+                if (c != ')' && c != ']' && c != '}') continue;
+                char partner = c == ')' ? '(' : c == ']' ? '[' : '{';
+                int at = open.FindLastIndex(k => Char(line[k]) == partner);
+                if (at < 0) continue;
+                int start = open[at];
+                open.RemoveRange(at, open.Count - at);
+                var inside = line.GetRange(start + 1, i - start - 1);
+                bool rtl = inside.Exists(u => u.Rtl);
+                if (!rtl && !inside.Exists(u => u.Ltr)) continue;
+                bool latin = false;
+                for (int k = start - 1; k >= 0 && !rtl; k--)
+                {
+                    if (line[k].Rtl) break;
+                    if (char.IsLetter(Char(line[k]))) { latin = true; break; }
+                }
+                // Marked either way, so that the neutral rule below cannot split the pair.
+                if (latin) line[start].Ltr = line[i].Ltr = true;
+                else line[start].Rtl = line[i].Rtl = true;
+            }
         }
 
         static void Write(StringBuilder result, List<Style> open, List<Unit> units)

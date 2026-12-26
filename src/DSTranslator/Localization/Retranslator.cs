@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -8,7 +9,8 @@ namespace DSTranslator
     {
         static readonly Regex Parameter = new Regex(@"\{[^{}]*\}");
         readonly Dictionary<string, string> exact = new Dictionary<string, string>();
-        readonly List<(Regex Pattern, string[] Names, string To)> templates = new List<(Regex, string[], string)>();
+        readonly List<(string Head, string Tail, Lazy<Regex> Pattern, string[] Names, string To)> templates =
+            new List<(string, string, Lazy<Regex>, string[], string)>();
 
         public void Add(string from, string to)
         {
@@ -19,20 +21,22 @@ namespace DSTranslator
             var literals = Parameter.Split(from);
             if (literals.Sum(part => part.Count(char.IsLetter)) < 3) return;
             var pattern = "^" + string.Join("(.+?)", literals.Select(Regex.Escape)) + "$";
-            templates.Add((new Regex(pattern, RegexOptions.Singleline), names, to));
+            templates.Add((literals[0], literals[literals.Length - 1],
+                new Lazy<Regex>(() => new Regex(pattern, RegexOptions.Singleline)), names, to));
         }
 
         public string Translate(string text)
         {
             if (string.IsNullOrEmpty(text)) return text;
             if (exact.TryGetValue(text, out var found)) return found;
-            foreach (var (pattern, names, to) in templates)
+            foreach (var (head, tail, pattern, names, to) in templates)
             {
-                var match = pattern.Match(text);
+                if (!text.StartsWith(head, StringComparison.Ordinal) || !text.EndsWith(tail, StringComparison.Ordinal)) continue;
+                var match = pattern.Value.Match(text);
                 if (!match.Success) continue;
                 return Parameter.Replace(to, p =>
                 {
-                    int at = System.Array.IndexOf(names, p.Value);
+                    int at = Array.IndexOf(names, p.Value);
                     return at < 0 ? p.Value : match.Groups[at + 1].Value;
                 });
             }

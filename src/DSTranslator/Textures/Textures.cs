@@ -31,7 +31,7 @@ namespace DSTranslator
             root = path;
             dumpFolder = Path.Combine(path, LanguageFolders.Dump);
             try { Directory.CreateDirectory(root); }
-            catch (Exception e) { Plugin.Warn("Текстуры: " + e.Message); }
+            catch (Exception e) { Plugin.Warn("Textures: " + e.Message); }
         }
 
         static void Check(Texture2D texture)
@@ -39,7 +39,7 @@ namespace DSTranslator
             try { Update(texture); }
             catch (Exception e)
             {
-                if (warned.Add(e.Message)) Plugin.Warn("Текстуры: " + e);
+                if (warned.Add(e.Message)) Plugin.Warn("Textures: " + e);
             }
         }
 
@@ -79,7 +79,7 @@ namespace DSTranslator
             catch (Exception e)
             {
                 next = Time.unscaledTime + 10f;
-                Plugin.Warn("Текстуры: " + e);
+                Plugin.Warn("Textures: " + e);
             }
         }
 
@@ -90,7 +90,7 @@ namespace DSTranslator
                 queue.Clear();
                 Scan(true);
             }
-            catch (Exception e) { Plugin.Warn("Текстуры: " + e); }
+            catch (Exception e) { Plugin.Warn("Textures: " + e); }
         }
 
         static void ReadFolder()
@@ -173,8 +173,8 @@ namespace DSTranslator
                 || (long)width * texture.height != (long)height * texture.width)
             {
                 if (warned.Add(file + stamp.Ticks))
-                    Plugin.Warn("Текстуры: " + Path.GetFileName(file) + " должен быть PNG с пропорциями "
-                        + texture.width + "x" + texture.height + " / must be a PNG with that aspect ratio");
+                    Plugin.Warn("Textures: " + Path.GetFileName(file) + " must be a PNG with the aspect ratio of "
+                        + texture.width + "x" + texture.height);
                 return;
             }
             if (width != texture.width || height != texture.height)
@@ -183,14 +183,14 @@ namespace DSTranslator
                 if (bytes == null)
                 {
                     if (warned.Add(file + stamp.Ticks))
-                        Plugin.Warn("Текстуры: не удалось прочитать / could not read " + Path.GetFileName(file));
+                        Plugin.Warn("Textures: could not read " + Path.GetFileName(file));
                     return;
                 }
             }
             if (!originals.ContainsKey(id)) originals[id] = Png(texture, texture.width, texture.height);
             applied[id] = source;
             if (!ImageConversion.LoadImage(texture, bytes))
-                Plugin.Warn("Текстуры: не удалось заменить / could not replace " + Path.GetFileName(file));
+                Plugin.Warn("Textures: could not replace " + Path.GetFileName(file));
         }
 
         static bool Size(byte[] png, out int width, out int height)
@@ -252,7 +252,7 @@ namespace DSTranslator
                 File.WriteAllBytes(path, originals.TryGetValue(texture.GetInstanceID(), out var original)
                     ? original : Png(texture, texture.width, texture.height));
             }
-            catch (Exception e) { Plugin.Warn("Текстуры: " + texture.name + ": " + e.Message); }
+            catch (Exception e) { Plugin.Warn("Textures: " + texture.name + ": " + e.Message); }
         }
     }
 }

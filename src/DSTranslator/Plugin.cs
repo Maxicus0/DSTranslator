@@ -15,7 +15,7 @@ using UnityEngine.UI;
 
 namespace DSTranslator
 {
-    [BepInPlugin(Id, "DSTranslator", "0.1.0")]
+    [BepInPlugin(Id, "DSTranslator", "1.0.0")]
     public class Plugin : BasePlugin
     {
         const string Id = "local.dstranslator";
@@ -62,6 +62,8 @@ namespace DSTranslator
             catch (Exception e) { Log.LogError("LoadOptionData: " + e); }
             try { FontGuard.Install(harmony); }
             catch (Exception e) { Log.LogError("FontGuard: " + e); }
+            try { InstallTextAnimator(harmony); }
+            catch (Exception e) { Log.LogError("TextAnimator: " + e); }
         }
 
         static void InstallSavedLanguage(Harmony harmony)
@@ -71,11 +73,34 @@ namespace DSTranslator
                 .Find(m => m.Name == "LoadOptionData");
             if (method == null)
             {
-                Warn("DataController.LoadOptionData не найден, язык восстановится чуть позже");
+                Warn("DataController.LoadOptionData not found; the saved language will be restored a little later");
                 return;
             }
             harmony.Patch(method, prefix: new HarmonyMethod(typeof(Plugin), nameof(EnsureLanguages)),
                 postfix: new HarmonyMethod(typeof(Plugin), nameof(RestoreSaved)));
+        }
+
+        static void InstallTextAnimator(Harmony harmony)
+        {
+            var type = AccessTools.TypeByName("Febucci.UI.TextAnimator_TMP");
+            var method = type == null ? null : AccessTools.GetDeclaredMethods(type)
+                .Find(m => m.Name == "HasChangedText");
+            if (method == null)
+            {
+                Warn("TextAnimator_TMP.HasChangedText not found");
+                return;
+            }
+            harmony.Patch(method, postfix: new HarmonyMethod(typeof(Plugin), nameof(IgnoreOwnChange)));
+        }
+
+        // Text Animator re-parses a label whose text differs from what it wrote. Our translated or
+        // reshaped text must not count, or the typewriter restarts and the animation tags are lost.
+        static void IgnoreOwnChange(Component __instance, string __0, ref bool __result)
+        {
+            if (!__result) return;
+            var tmp = __instance.GetComponent<TMP_Text>();
+            if (tmp != null && labels.TryGetValue(tmp.Pointer, out var label)
+                && label.Input == __0 && label.Shown == tmp.text) __result = false;
         }
 
         static void RestoreSaved()
@@ -96,7 +121,7 @@ namespace DSTranslator
             catch (Exception e)
             {
                 restored = true;
-                self.Log.LogError("Сохранённый язык: " + e);
+                self.Log.LogError("Saved language: " + e);
             }
         }
 
@@ -131,6 +156,7 @@ namespace DSTranslator
                 active = GameLanguage.Names.Contains(language);
                 GameLanguage.Current = active ? language : null;
                 Textures.SetLanguage(GameLanguage.Current);
+                if (!GameLanguage.RightToLeft) JoinLayer.Clear();
                 if (active)
                 {
                     data = all[language];
@@ -138,8 +164,50 @@ namespace DSTranslator
                 }
                 Relabel(previous, language);
                 RefreshAll();
+                redrawIn = 2; // once the new texts have been laid out
             }
             catch (Exception e) { self.Log.LogError(e.ToString()); }
+        }
+
+        static int redrawIn;
+        static bool usedRtl;
+        static float nextCleanup;
+
+        // Rebuilds the labels after a language change.
+        static void Redraw()
+        {
+            Purge();
+            foreach (var label in new List<Label>(labels.Values))
+                if (label.Tmp != null && label.Tmp.isActiveAndEnabled) label.Tmp.ForceMeshUpdate(false, true);
+            ResetDirection();
+            RemoveStale();
+        }
+
+        // Not every label gets its text set again after a switch: hidden windows, copies and
+        // prefabs can keep the right-to-left flag. Arabic/Hebrew text (the language menu) keeps it.
+        static void ResetDirection()
+        {
+            foreach (var tmp in Resources.FindObjectsOfTypeAll<TMP_Text>())
+                if (tmp != null && tmp.isRightToLeftText && !RtlText.HasRtl(tmp.text ?? ""))
+                    tmp.isRightToLeftText = false;
+        }
+
+        // English needs no extra atlas, so TMP can leave the old Arabic/Hebrew sub mesh on screen.
+        // The rtl atlases hold no other characters: under a label without such text it is stale.
+        // TMP creates a new one when it is needed again.
+        static void RemoveStale()
+        {
+            foreach (var part in Resources.FindObjectsOfTypeAll<TMP_SubMeshUI>())
+            {
+                if (part == null || part.fontAsset == null || !part.fontAsset.name.EndsWith(" rtl")) continue;
+                var parent = part.transform.parent;
+                var owner = parent == null ? null : parent.GetComponent<TMP_Text>();
+                if (owner == null) continue;
+                bool hidden = owner.gameObject.activeInHierarchy && (!owner.enabled
+                    || owner.maxVisibleCharacters == 0
+                    || owner.textInfo != null && owner.textInfo.characterCount == 0);
+                if (hidden || !RtlText.HasRtl(owner.text)) UnityEngine.Object.Destroy(part.gameObject);
+            }
         }
 
         static void Relabel(string from, string to)
@@ -216,11 +284,22 @@ namespace DSTranslator
             }
         }
 
+        // Not LocalizeAll(true): forcing also runs Localize components the game has switched off,
+        // and their leftover terms can overwrite labels (BGM and SE became "Screen Resolution").
+        static void Relocalize()
+        {
+            foreach (var item in Resources.FindObjectsOfTypeAll<I2.Loc.Localize>())
+                if (item != null && item.enabled) item.OnLocalize(true);
+            // Tell the game's own listeners, as LocalizeAll would.
+            var listeners = AccessTools.Property(typeof(I2.Loc.LocalizationManager), "OnLocalizeEvent")?.GetValue(null);
+            listeners?.GetType().GetMethod("Invoke", Type.EmptyTypes)?.Invoke(listeners, null);
+        }
+
         static void Apply()
         {
             if (active)
             {
-                I2.Loc.LocalizationManager.LocalizeAll(true);
+                Relocalize();
                 Relabel("English", GameLanguage.Current);
             }
             RefreshAll();
@@ -230,7 +309,7 @@ namespace DSTranslator
         {
             public TMP_Text Tmp;
             public Text Ui;
-            public string Original, Shown;
+            public string Input, Original, Shown;
             public bool Alive => Tmp != null || Ui != null;
             public string Current
             {
@@ -244,7 +323,7 @@ namespace DSTranslator
 
         static readonly HashSet<string> arranged = new HashSet<string>();
 
-        class Layout { public bool RightToLeft, Mirrored; public float Spacing; public HorizontalAlignmentOptions Alignment; }
+        class Layout { public TMP_Text Label; public bool Mirrored; public float Spacing, Lifted; public HorizontalAlignmentOptions Alignment; }
         static readonly Dictionary<IntPtr, Layout> layouts = new Dictionary<IntPtr, Layout>();
 
         static string Direct(IntPtr id, TMP_Text tmp, string text)
@@ -254,9 +333,9 @@ namespace DSTranslator
             {
                 bool rtl = RtlText.HasRtl(text);
                 var result = text;
-                if (rtl && !arranged.Contains(text))
+                // Already shaped text still needs the right-to-left settings on this label.
+                if (rtl && !arranged.Contains(text) && !RtlText.IsShaped(text))
                 {
-                    if (RtlText.IsShaped(text)) return text;
                     result = RtlText.Arrange(text, tmp == null);
                     if (arranged.Count > 20000) arranged.Clear();
                     arranged.Add(result);
@@ -275,42 +354,107 @@ namespace DSTranslator
         {
             if (!layouts.TryGetValue(id, out var layout))
             {
-                if (!rtl) return;
-                layouts[id] = layout = new Layout { RightToLeft = tmp.isRightToLeftText, Spacing = tmp.characterSpacing };
+                if (!rtl)
+                {
+                    // A copy of a right-to-left label keeps the flag and would show this text backwards.
+                    if (tmp.isRightToLeftText) tmp.isRightToLeftText = false;
+                    return;
+                }
+                layouts[id] = layout = new Layout { Label = tmp, Spacing = tmp.characterSpacing };
             }
-            tmp.isRightToLeftText = rtl || layout.RightToLeft;
+            // Only this plugin needs the flag: the game has no right-to-left language of its own.
+            tmp.isRightToLeftText = rtl;
             tmp.characterSpacing = rtl ? 0f : layout.Spacing;
 
-            bool mirror = rtl && active && GameLanguage.RightToLeft;
-            if (mirror && !layout.Mirrored)
-            {
-                var alignment = tmp.horizontalAlignment;
-                if (alignment == HorizontalAlignmentOptions.Left || alignment == HorizontalAlignmentOptions.Right)
-                {
-                    layout.Alignment = alignment;
-                    layout.Mirrored = true;
-                    tmp.horizontalAlignment = alignment == HorizontalAlignmentOptions.Left
-                        ? HorizontalAlignmentOptions.Right : HorizontalAlignmentOptions.Left;
-                }
-            }
-            else if (!mirror && layout.Mirrored)
-            {
-                tmp.horizontalAlignment = layout.Alignment;
-                layout.Mirrored = false;
-            }
             if (rtl) JoinLayer.Track(tmp);
-            if (!rtl) layouts.Remove(id);
+            if (rtl && active && GameLanguage.RightToLeft) Raise(layout, Lift(tmp));
+            if (!rtl)
+            {
+                Unmirror(layout);
+                Raise(layout, 0f);
+                JoinLayer.Forget(tmp);
+                layouts.Remove(id);
+            }
+        }
+
+        static HorizontalAlignmentOptions Flip(HorizontalAlignmentOptions alignment) =>
+            alignment == HorizontalAlignmentOptions.Left ? HorizontalAlignmentOptions.Right
+            : alignment == HorizontalAlignmentOptions.Right ? HorizontalAlignmentOptions.Left : alignment;
+
+        static void Unmirror(Layout layout)
+        {
+            if (!layout.Mirrored) return;
+            layout.Label.horizontalAlignment = layout.Alignment;
+            layout.Mirrored = false;
+        }
+
+        // Moves the text up inside its label without changing the label itself.
+        static void Raise(Layout layout, float amount)
+        {
+            float change = amount - layout.Lifted;
+            if (Mathf.Abs(change) < 0.5f) return;
+            var margin = layout.Label.margin; // left, top, right, bottom
+            margin.y -= change;
+            margin.w += change;
+            layout.Label.margin = margin;
+            layout.Lifted = amount;
+        }
+
+        // Arabic letters reach lower than Latin ones and can slip under a frame below a bottom-aligned label.
+        // The offset depends only on the label's settings, never on the word, so the text cannot jump.
+        static float Lift(TMP_Text tmp)
+        {
+            if (tmp.verticalAlignment == VerticalAlignmentOptions.Bottom) return tmp.fontSize * 0.25f;
+            // A one-line, top-aligned box lower than its font, directly inside a mask: the
+            // baseline sits on the mask's edge (character names in the training list).
+            if (tmp.verticalAlignment != VerticalAlignmentOptions.Top
+                || tmp.rectTransform.rect.height >= tmp.fontSize * 1.1f) return 0f;
+            var parent = tmp.transform.parent;
+            bool masked = parent != null
+                && (parent.GetComponent<Mask>() != null || parent.GetComponent<RectMask2D>() != null);
+            return masked ? tmp.fontSize * 0.3f : 0f;
+        }
+
+        // Only paragraphs are mirrored. The game's UI itself is not, so a flipped one-line label
+        // grows into the slider, button or icon next to it. The line count is known after layout,
+        // and I2 may put the old alignment back at any time, so this runs every frame.
+        static void Realign()
+        {
+            bool allowed = active && GameLanguage.RightToLeft;
+            foreach (var layout in layouts.Values)
+            {
+                var tmp = layout.Label;
+                if (tmp == null) continue;
+                Raise(layout, allowed ? Lift(tmp) : 0f);
+                if (!allowed || tmp.textInfo == null || tmp.textInfo.lineCount < 2
+                    || tmp.text.Length < 40 && tmp.text.IndexOf('\n') < 0)
+                {
+                    Unmirror(layout);
+                    continue;
+                }
+                var alignment = tmp.horizontalAlignment;
+                if (!layout.Mirrored || alignment != Flip(layout.Alignment)) layout.Alignment = alignment;
+                layout.Mirrored = Flip(layout.Alignment) != layout.Alignment;
+                if (layout.Mirrored && alignment != Flip(layout.Alignment))
+                    tmp.horizontalAlignment = Flip(layout.Alignment);
+            }
         }
 
         static string Process(IntPtr id, TMP_Text tmp, Text ui, string text)
         {
-            if (busy || string.IsNullOrEmpty(text)) return text;
-            var original = labels.TryGetValue(id, out var old) && old.Shown == text
-                ? old.Original : text;
+            if (busy) return text;
+            if (string.IsNullOrEmpty(text))
+            {
+                if (tmp != null) JoinLayer.Forget(tmp);
+                return text;
+            }
+            bool readBack = labels.TryGetValue(id, out var old) && old.Shown == text;
+            var original = readBack ? old.Original : text;
+            var input = readBack ? old.Input : text;
             if (tmp != null) Fonts.Apply(tmp);
             var translated = Handle(original);
             var shown = Direct(id, tmp, translated);
-            labels[id] = new Label { Tmp = tmp, Ui = ui, Original = original, Shown = shown };
+            labels[id] = new Label { Tmp = tmp, Ui = ui, Input = input, Original = original, Shown = shown };
             if (labels.Count > purgeAt)
             {
                 Purge();
@@ -361,6 +505,7 @@ namespace DSTranslator
                     label.Tmp, Handle(label.Original));
                 if (shown == label.Shown) continue;
                 label.Shown = shown;
+                label.Input = null; // a language change or F9: Text Animator has to re-read it
                 busy = true;
                 try { label.Current = shown; }
                 finally { busy = false; }
@@ -369,10 +514,13 @@ namespace DSTranslator
 
         public class Watcher : MonoBehaviour
         {
-            float next, nextLanguage;
+            float next;
             string scene;
             bool joinFailed;
             public Watcher(IntPtr pointer) : base(pointer) { }
+
+            // After the game's scripts and before drawing, so that new labels do not visibly move.
+            void LateUpdate() => Realign();
 
             void Update()
             {
@@ -382,6 +530,22 @@ namespace DSTranslator
                     requested = true;
                     Textures.Reload();
                 }
+                if (keyboard != null && keyboard.f8Key.wasPressedThisFrame)
+                    try
+                    {
+                        var lines = new List<string>();
+                        JoinLayer.Report(line =>
+                        {
+                            self.Log.LogWarning(line);
+                            // One entry per line, even when the label text has line breaks.
+                            lines.Add(line.ToString().Replace("\r", "").Replace("\n", "\\n"));
+                        }, joinFailed);
+                        Directory.CreateDirectory(root);
+                        var file = Path.Combine(root, "F8_dump.txt");
+                        File.WriteAllLines(file, lines);
+                        self.Log.LogWarning("F8: saved to " + file);
+                    }
+                    catch (Exception e) { self.Log.LogError("F8: " + e); }
                 if (keyboard != null && keyboard.f10Key.wasPressedThisFrame) Textures.DumpLoaded();
                 var current = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
                 if (current != scene)
@@ -392,18 +556,28 @@ namespace DSTranslator
                 FontGuard.Frame(current);
                 Textures.Frame(translateTextures.Value, liveReload.Value);
                 Work();
+                CheckLanguage();
+                if (redrawIn > 0 && --redrawIn == 0)
+                    try { Redraw(); }
+                    catch (Exception e) { self.Log.LogError("Redraw: " + e); }
+                // Labels can be filled or shown again long after the switch, so keep checking.
+                if (GameLanguage.RightToLeft) usedRtl = true;
+                if (usedRtl && Time.unscaledTime >= nextCleanup)
+                {
+                    nextCleanup = Time.unscaledTime + 0.25f;
+                    try { RemoveStale(); }
+                    catch (Exception e) { usedRtl = false; self.Log.LogError("Cleanup: " + e); }
+                }
                 try { if (!joinFailed) JoinLayer.Update(); }
                 catch (Exception e)
                 {
                     joinFailed = true;
                     self.Log.LogError("JoinLayer: " + e);
+                    // Nothing updates the layers any more, so none may stay on screen.
+                    try { JoinLayer.Clear(); }
+                    catch (Exception cleanup) { self.Log.LogError("JoinLayer cleanup: " + cleanup); }
                 }
 
-                if (Time.unscaledTime >= nextLanguage)
-                {
-                    nextLanguage = Time.unscaledTime + 0.2f;
-                    CheckLanguage();
-                }
                 if (Time.unscaledTime < next) return;
                 next = Time.unscaledTime + 1f;
                 CheckFiles();

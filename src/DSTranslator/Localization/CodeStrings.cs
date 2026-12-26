@@ -13,6 +13,8 @@ namespace DSTranslator
             new[] { "code/Loading1", "Loading." },
             new[] { "code/Loading2", "Loading.." },
             new[] { "code/Loading3", "Loading..." },
+            new[] { "code/Bgm", "BGM" },
+            new[] { "code/Se", "SE" },
             new[] { "code/On", "ON" },
             new[] { "code/Off", "OFF" },
             new[] { "code/OnLower", "On" },

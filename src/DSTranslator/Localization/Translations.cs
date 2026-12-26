@@ -49,6 +49,20 @@ namespace DSTranslator
         static bool Done(string original, string translation) =>
             translation.Length > 0 && translation != original;
 
+        static readonly Regex PresentationForms = new Regex("[\uFB50-\uFD3D\uFDF0-\uFDFC\uFE70-\uFEFC]+");
+
+        static string Compose(string s)
+        {
+            try
+            {
+                // Pasted presentation forms and ligatures (e.g. U+FDF2) go back to plain letters,
+                // so that they are shaped like any other Arabic text.
+                return PresentationForms.Replace(s.Normalize(NormalizationForm.FormC),
+                    m => m.Value.Normalize(NormalizationForm.FormKC));
+            }
+            catch (ArgumentException) { return s; }
+        }
+
         void Parse(string line)
         {
             if (line.Length == 0) return;
@@ -56,13 +70,15 @@ namespace DSTranslator
             if (p.Count == 3)
             {
                 dumped.Add(p[0]);
-                if (!Done(p[1], p[2])) return;
-                byKey[p[0]] = p[2];
-                AddText(p[1], p[2]);
+                var translation = Compose(p[2]);
+                if (!Done(p[1], translation)) return;
+                byKey[p[0]] = translation;
+                AddText(p[1], translation);
             }
             else if (p.Count == 2)
             {
-                if (p[1].Length > 0 && p[0] != p[1]) { plain[p[0]] = p[1]; AddText(p[0], p[1]); }
+                var translation = Compose(p[1]);
+                if (translation.Length > 0 && p[0] != translation) { plain[p[0]] = translation; AddText(p[0], translation); }
             }
         }
 

@@ -24,7 +24,7 @@ namespace DSTranslator
             applyName = Find(manager, "ApplyLanguage", p => p.Length == 1 && p[0].ParameterType == typeof(string));
             if (apply == null || applyName == null)
             {
-                Plugin.Warn("шрифты игры: LanguageFontManager.ApplyLanguage не найден, защита от зависания выключена");
+                Plugin.Warn("Game fonts: LanguageFontManager.ApplyLanguage not found, freeze protection is off");
                 return;
             }
             harmony.Patch(apply, prefix: new HarmonyMethod(typeof(FontGuard), nameof(BeforeApply)));
@@ -48,14 +48,14 @@ namespace DSTranslator
                 var step = Find(routine, "MoveNext", p => p.Length == 0);
                 if (collect == null || step == null)
                 {
-                    Plugin.Warn("шрифты игры: предзагрузка недоступна (CollectNeededGuids="
+                    Plugin.Warn("Game fonts: preloading unavailable (CollectNeededGuids="
                         + (collect != null) + ", MoveNext=" + (step != null) + ")");
                     return;
                 }
                 harmony.Patch(collect, postfix: new HarmonyMethod(typeof(FontGuard), nameof(AfterCollect)));
                 harmony.Patch(step, prefix: new HarmonyMethod(typeof(FontGuard), nameof(BeforeLoadScene)));
             }
-            catch (Exception e) { Plugin.Warn("шрифты игры: предзагрузка недоступна: " + e.Message); }
+            catch (Exception e) { Plugin.Warn("Game fonts: preloading unavailable: " + e.Message); }
         }
 
         static MethodInfo Find(Type type, string name, Predicate<ParameterInfo[]> fits) =>
@@ -77,7 +77,7 @@ namespace DSTranslator
                 var language = I2.Loc.LocalizationManager.CurrentLanguage;
                 applyName.Invoke(null, new object[] { language });
             }
-            catch (Exception e) { Plugin.Warn("шрифты игры: отложенная смена не удалась: " + e); }
+            catch (Exception e) { Plugin.Warn("Game fonts: delayed font change failed: " + e); }
         }
 
         static void BeforeLoadScene()
@@ -93,7 +93,7 @@ namespace DSTranslator
             }
             catch (Exception e)
             {
-                Plugin.Warn("шрифты игры: предзагрузка не удалась: " + e);
+                Plugin.Warn("Game fonts: preloading failed: " + e);
             }
         }
 

@@ -1,6 +1,6 @@
 # DSTranslator
 
-**English** | [Русский](README.ru.md)
+**English** | [Русский](README.ru.md) | [العربية](README.ar.md)
 
 A BepInEx plugin that lets you add your own languages to DUNGEON SLASHER.
 
@@ -57,6 +57,10 @@ You can then switch to your language at any time using the language drop-down me
 - `LiveReload`: apply file changes without pressing F9 (off by default).
 - `TranslateTextures`: replace textures (on by default).
 
+## Reporting a bug
+
+Press **F8** while the problem is on screen (right-to-left languages only). Attach `BepInEx\Translation\F8_dump.txt` and `BepInEx\LogOutput.log` to your report.
+
 ## Building from source
 
 You need the .NET SDK and a copy of the game with BepInEx (IL2CPP) that has been launched at least once.
@@ -70,3 +74,9 @@ Put `DSTranslator.dll` and the `assets\DSTranslator_Fonts` folder into `BepInEx\
 ## Fonts
 
 The font licenses (SIL Open Font License) are in [assets/DSTranslator_Fonts](assets/DSTranslator_Fonts).
+
+## Credits
+
+Author: [faridsama1300-debug](https://github.com/faridsama1300-debug)
+
+Thanks to **chaos4vl** (Discord).
